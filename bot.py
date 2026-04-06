@@ -14,6 +14,7 @@ Comandos:
 from __future__ import annotations
 
 import logging
+from datetime import time as dtime
 
 from telegram import Update
 from telegram.constants import ParseMode
@@ -215,6 +216,23 @@ async def cmd_perf(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
         await _reply_error(update, e)
 
 
+# ── Scheduler ─────────────────────────────────────────────────
+
+async def job_refresh_prices(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Actualiza precios diariamente llamando al endpoint de la API."""
+    logger.info("Scheduler: actualizando precios...")
+    try:
+        result = await api.post("/swing/refresh-prices")
+        logger.info(
+            "Precios actualizados: %d ok / %d fallidos — %s",
+            result.get("updated", 0),
+            result.get("failed", 0),
+            result.get("tickers_ok", []),
+        )
+    except Exception as e:
+        logger.error("Error actualizando precios: %s", e)
+
+
 # ── Main ──────────────────────────────────────────────────────
 
 def main() -> None:
@@ -230,6 +248,14 @@ def main() -> None:
     app.add_handler(CommandHandler("review", cmd_review))
     app.add_handler(CommandHandler("indicators", cmd_indicators))
     app.add_handler(CommandHandler("perf", cmd_perf))
+
+    # Actualizar precios lunes-viernes a las 21:30 UTC (18:30 CLT)
+    app.job_queue.run_daily(
+        job_refresh_prices,
+        time=dtime(hour=21, minute=30),
+        days=(0, 1, 2, 3, 4),  # lunes=0 ... viernes=4
+        name="refresh_prices",
+    )
 
     logger.info("Bot iniciado. Escuchando comandos...")
     app.run_polling(allowed_updates=["message"])
